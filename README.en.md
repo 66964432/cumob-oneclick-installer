@@ -1,4 +1,4 @@
-# CUMOB One-Click Installer: Codex, Claude Code, Claude Desktop, and Antigravity
+# CUMOB One-Click Installer: Connect Codex, Claude, and Antigravity to the CUMOB API
 
 [中文](README.md)
 
