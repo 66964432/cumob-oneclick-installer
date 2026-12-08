@@ -1,4 +1,4 @@
-# CUMOB 一键安装器：Codex、Claude Code、Claude Desktop 和 Antigravity
+# CUMOB 一键安装器：Codex、Claude 和 Antigravity 一键接入 CUMOB API
 
 [English](README.en.md)
 
