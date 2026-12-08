@@ -19,6 +19,7 @@ command -v openssl >/dev/null 2>&1 || {
 
 python3 "$ROOT_DIR/scripts/validate-model-catalog.py" "$ROOT_DIR/payload/cumob-models.json"
 bash "$ROOT_DIR/tests/test-install.sh"
+bash "$ROOT_DIR/tests/test-antigravity.sh"
 
 (
   cd "$ROOT_DIR"

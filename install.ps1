@@ -1,7 +1,9 @@
 ﻿[CmdletBinding()]
 param(
     [switch]$DryRun,
-    [switch]$NoPrompt
+    [switch]$NoPrompt,
+    [ValidateSet('codex', 'claude-code', 'claude-desktop', 'antigravity', 'all', 'both')][string]$Target,
+    [switch]$ReplaceAntigravityGateway
 )
 
 $ErrorActionPreference = "Stop"
@@ -747,10 +749,181 @@ CUMOB accepts both `https://api.cumob.com/v1` and `https://api.cumob.cn/v1`. Ima
     )
 }
 
-$codexHome = if ($env:CODEX_HOME) {
-    $env:CODEX_HOME
-} else {
-    Join-Path $HOME ".codex"
+function Read-InstallApiKey {
+    param([switch]$Interactive)
+    if ($env:CUMOB_INSTALL_API_KEY) { return $env:CUMOB_INSTALL_API_KEY }
+    if ($Interactive) {
+        Write-Host 'Create or copy a CUMOB API Key: https://api.cumob.com/token'
+        $secureKey = Read-Host 'CUMOB API Key (leave blank to use existing credentials)' -AsSecureString
+        $keyPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureKey)
+        try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($keyPointer) }
+        finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($keyPointer) }
+    }
+    return ''
+}
+
+function Get-ClaudeDesktopPaths {
+    if ($env:CLAUDE_DESKTOP_CONFIG_PATH) { return $env:CLAUDE_DESKTOP_CONFIG_PATH }
+    $roaming = if ($env:APPDATA) { $env:APPDATA } else { Join-Path $HOME 'AppData/Roaming' }
+    Join-Path $roaming 'Claude/claude_desktop_config.json'
+    Join-Path $roaming 'Claude-3p/claude_desktop_config.json'
+    if ($env:LOCALAPPDATA) {
+        $packages = Join-Path $env:LOCALAPPDATA 'Packages'
+        if (Test-Path -LiteralPath $packages -PathType Container) {
+            Get-ChildItem -LiteralPath $packages -Directory -Filter 'Claude_*' | ForEach-Object {
+                $candidate = Join-Path $_.FullName 'LocalCache/Roaming/Claude/claude_desktop_config.json'
+                if (Test-Path -LiteralPath (Split-Path $candidate -Parent) -PathType Container) { $candidate }
+            }
+        }
+    }
+}
+
+function Resolve-ClaudeDesktopConfig {
+    param([switch]$Interactive)
+    $paths = @(Get-ClaudeDesktopPaths)
+    $active = @($paths | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+    if ($active.Count -eq 0) { $active = @($paths | Where-Object { Test-Path -LiteralPath (Split-Path $_ -Parent) -PathType Container }) }
+    if ($active.Count -eq 0) { return $paths[0] }
+    if ($active.Count -eq 1) { return $active[0] }
+    if (-not $Interactive) { throw 'Multiple Claude Desktop configs exist. Set CLAUDE_DESKTOP_CONFIG_PATH to choose one.' }
+    for ($n = 0; $n -lt $active.Count; $n++) { Write-Host "  $($n + 1)) $($active[$n])" }
+    $index = 0
+    if (-not [int]::TryParse((Read-Host 'Choose the Claude Desktop configuration'), [ref]$index) -or $index -lt 1 -or $index -gt $active.Count) {
+        throw 'No Claude Desktop configuration selected.'
+    }
+    return $active[$index - 1]
+}
+
+function Get-ClientMediaNode {
+    $runtime = Get-NodeRuntimeCommand
+    if (-not $runtime) {
+        if ($env:CUMOB_SKIP_NODE_INSTALL -eq '1') { throw 'Node.js 18+ is required for this media integration.' }
+        Install-NodeRuntime | Out-Null
+        $runtime = Get-NodeRuntimeCommand
+    }
+    if (-not $runtime) { throw 'Could not detect Node.js 18+ after installation.' }
+    return $runtime.Command
+}
+
+function Invoke-ClientMediaInstall {
+    param([string]$NodePath, [string]$Client, [string]$SkillSource, [string]$Destination, [string]$BaseUrl, [string]$ApiKey)
+    $savedKey = $env:CUMOB_INSTALL_API_KEY
+    $savedUrl = $env:CUMOB_MEDIA_INSTALL_URL
+    try {
+        $env:CUMOB_INSTALL_API_KEY = $ApiKey
+        $env:CUMOB_MEDIA_INSTALL_URL = $BaseUrl
+        & $NodePath (Join-Path $scriptDir 'scripts/install-client-media.mjs') $Client $SkillSource $Destination
+        if ($LASTEXITCODE -ne 0) { throw "Could not complete $Client media setup." }
+    } finally {
+        $env:CUMOB_INSTALL_API_KEY = $savedKey
+        $env:CUMOB_MEDIA_INSTALL_URL = $savedUrl
+    }
+}
+
+$interactive = -not $NoPrompt -and -not [Console]::IsInputRedirected
+if (-not $Target) {
+    $Target = 'codex'
+    if ($interactive -and -not $DryRun) {
+        Write-Host '  1) Codex (default)'
+        Write-Host '  2) Claude Code'
+        Write-Host '  3) Claude Desktop (media MCP)'
+        Write-Host '  4) Antigravity'
+        Write-Host '  5) Install all detected clients'
+        Write-Host '  Q) Quit'
+        while ($true) {
+            $choice = ([string](Read-Host 'Enter choice [1-5/q]')).Trim()
+            switch ($choice) {
+                '' { $Target = 'codex' }
+                '1' { $Target = 'codex' }
+                '2' { $Target = 'claude-code' }
+                '3' { $Target = 'claude-desktop' }
+                '4' { $Target = 'antigravity' }
+                '5' { $Target = 'all' }
+                'q' { return }
+                default { Write-Host 'Choose 1 through 5, or Q.'; continue }
+            }
+            if ($choice -in @('', '1', '2', '3', '4', '5')) { break }
+        }
+    }
+}
+$claudeHome = if ($env:CLAUDE_HOME) { $env:CLAUDE_HOME } else { Join-Path $HOME '.claude' }
+$antigravityConfigPath = if ($env:ANTIGRAVITY_CONFIG_PATH) { $env:ANTIGRAVITY_CONFIG_PATH }
+    else { Join-Path $HOME '.gemini/config/config.json' }
+$codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
+if ($Target -eq 'all') {
+    $hasDesktop = $env:CLAUDE_DESKTOP_CONFIG_PATH -or @(Get-ClaudeDesktopPaths | Where-Object {
+        Test-Path -LiteralPath (Split-Path $_ -Parent) -PathType Container
+    }).Count -gt 0
+    $hasAntigravity = (Test-Path -LiteralPath $antigravityConfigPath -PathType Leaf) -or [bool](Get-Command agy, antigravity -ErrorAction SilentlyContinue)
+    if ($env:LOCALAPPDATA) {
+        $hasAntigravity = $hasAntigravity -or (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs/Antigravity/Antigravity.exe'))
+        $hasDesktop = $hasDesktop -or (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs/Claude/Claude.exe'))
+    }
+    if ($env:ProgramFiles) {
+        $hasAntigravity = $hasAntigravity -or (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'Antigravity/Antigravity.exe'))
+    }
+    $detected = [ordered]@{
+        codex = (Test-Path -LiteralPath $codexHome -PathType Container) -or [bool](Get-Command codex -ErrorAction SilentlyContinue)
+        'claude-code' = (Test-Path -LiteralPath $claudeHome -PathType Container) -or [bool](Get-Command claude -ErrorAction SilentlyContinue)
+        'claude-desktop' = $hasDesktop
+        antigravity = $hasAntigravity
+    }
+    $savedKey = $env:CUMOB_INSTALL_API_KEY
+    $savedUrl = $env:CUMOB_BASE_URL
+    $savedDesktop = $env:CLAUDE_DESKTOP_CONFIG_PATH
+    $summary = @()
+    $failed = $false
+    try {
+        if (-not $DryRun -and ($detected.Values -contains $true)) {
+            $env:CUMOB_INSTALL_API_KEY = Read-InstallApiKey -Interactive:$interactive
+            $env:CUMOB_BASE_URL = Resolve-CumobBaseUrl -NoPrompt:(-not $interactive)
+        }
+        foreach ($client in $detected.Keys) {
+            if (-not $detected[$client]) { $summary += "${client}: skipped (not detected)"; continue }
+            try {
+                if ($client -eq 'claude-desktop' -and -not $DryRun) {
+                    $env:CLAUDE_DESKTOP_CONFIG_PATH = Resolve-ClaudeDesktopConfig -Interactive:$interactive
+                }
+                & $PSCommandPath -Target $client -NoPrompt -DryRun:$DryRun -ReplaceAntigravityGateway:$ReplaceAntigravityGateway
+                if ($DryRun) { $summary += "${client}: planned" } else { $summary += "${client}: configured" }
+            } catch {
+                Write-Warning "${client}: $($_.Exception.Message)"
+                $summary += "${client}: failed"
+                $failed = $true
+            }
+        }
+    } finally {
+        $env:CUMOB_INSTALL_API_KEY = $savedKey
+        $env:CUMOB_BASE_URL = $savedUrl
+        $env:CLAUDE_DESKTOP_CONFIG_PATH = $savedDesktop
+    }
+    Write-Host "`nAll-client installation summary:"
+    foreach ($line in $summary) { Write-Host "  $line" }
+    if ($failed) { throw 'Some clients could not be configured. See the summary above.' }
+    return
+}
+$codexSelected = $Target -in @('codex', 'both')
+$antigravitySelected = $Target -in @('antigravity', 'both')
+$claudeCodeSelected = $Target -eq 'claude-code'
+$claudeDesktopSelected = $Target -eq 'claude-desktop'
+if ($antigravitySelected) {
+    if ($DryRun) {
+        Write-Host 'Antigravity: Gemini gateway and media Skill.'
+        Write-Host "Antigravity config target: $antigravityConfigPath"
+        Write-Host 'Antigravity remote model discovery: /v1beta/models (authenticated CUMOB HTTPS endpoint)'
+    }
+}
+if ($DryRun -and -not $codexSelected) {
+    if ($claudeCodeSelected) { Write-Host "Claude Code settings target: $(Join-Path $claudeHome 'settings.json')" }
+    if ($claudeDesktopSelected) { Write-Host "Claude Desktop candidate config paths: $(@(Get-ClaudeDesktopPaths) -join '; ')" }
+    Write-Host 'Dry run only; no files will be changed.'
+    return
+}
+if (-not $DryRun -and ($antigravitySelected -or $claudeCodeSelected)) {
+    . (Join-Path $scriptDir 'scripts/configure-antigravity.ps1')
+}
+if ($claudeCodeSelected) {
+    . (Join-Path $scriptDir 'scripts/install-claude-code.ps1')
 }
 
 $skillsDir = Join-Path $codexHome "skills"
@@ -783,19 +956,24 @@ if ($DryRun) {
         Write-Host "Image runtime handling: $($dryRunRuntime.Detail)"
         Write-Output "Image runtime handling: $($dryRunRuntime.Detail)"
     }
-    exit 0
+    return
 }
 
-$runtimeAssets = Ensure-RuntimeAssets
-$templateSource = $runtimeAssets.TemplateSource
-$powerShellFallbackSource = $runtimeAssets.PowerShellFallbackSource
-$windowsImageLauncherSource = $runtimeAssets.WindowsImageLauncherSource
-$downloadRoot = $runtimeAssets.DownloadRoot
+$downloadRoot = $null
+if ($codexSelected) {
+    $runtimeAssets = Ensure-RuntimeAssets
+    $templateSource = $runtimeAssets.TemplateSource
+    $powerShellFallbackSource = $runtimeAssets.PowerShellFallbackSource
+    $windowsImageLauncherSource = $runtimeAssets.WindowsImageLauncherSource
+    $downloadRoot = $runtimeAssets.DownloadRoot
+}
 
 try {
-    $templateText = [IO.File]::ReadAllText($templateSource)
-    if (-not $templateText.Contains('model_catalog_url = "{{CUMOB_BASE_URL}}/codex/models"') -or $templateText -match '(?m)^\s*model_catalog_json\s*=') {
-        throw "Config template does not support remote catalogs. Update your template; existing files were not changed."
+    if ($codexSelected) {
+        $templateText = [IO.File]::ReadAllText($templateSource)
+        if (-not $templateText.Contains('model_catalog_url = "{{CUMOB_BASE_URL}}/codex/models"') -or $templateText -match '(?m)^\s*model_catalog_json\s*=') {
+            throw "Config template does not support remote catalogs. Update your template; existing files were not changed."
+        }
     }
     $skillSource = $env:CUMOB_SKILL_SOURCE_DIR
     if ([string]::IsNullOrWhiteSpace($skillSource)) {
@@ -840,18 +1018,30 @@ try {
         $skillVersion = ([IO.File]::ReadAllText($skillVersionPath)).Trim()
     }
 
-    $apiKey = $env:CUMOB_INSTALL_API_KEY
-    if ([string]::IsNullOrWhiteSpace($apiKey) -and -not $NoPrompt) {
-        $secureKey = Read-Host "CUMOB API Key (leave blank to keep existing auth.json)" -AsSecureString
-        $keyPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureKey)
-        try {
-            $apiKey = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($keyPointer)
-        } finally {
-            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($keyPointer)
+    $apiKey = Read-InstallApiKey -Interactive:($interactive -or ($Target -eq 'codex' -and -not $NoPrompt))
+    if ($antigravitySelected) {
+        $mediaNode = Get-ClientMediaNode
+        Invoke-ClientMediaInstall $mediaNode 'check-antigravity' $skillSource $antigravityConfigPath '' ''
+        if (-not $codexSelected) {
+            Install-AntigravityGateway -ConfigPath $antigravityConfigPath -BaseUrl $env:CUMOB_BASE_URL -ApiKey $apiKey `
+                -Interactive:$interactive -ReplaceGateway:$ReplaceAntigravityGateway
+            Invoke-ClientMediaInstall $mediaNode 'antigravity' $skillSource $antigravityConfigPath '' ''
+            return
         }
     }
 
-    $cumobBaseUrl = Resolve-CumobBaseUrl -ConfigPath $configPath -NoPrompt:$NoPrompt
+    $cumobBaseUrl = Resolve-CumobBaseUrl -ConfigPath $(if ($codexSelected) { $configPath } else { '' }) -NoPrompt:$NoPrompt
+    if ($claudeCodeSelected) {
+        if (Test-Path -LiteralPath $nodeSkillScript -PathType Leaf) { $null = Get-ClientMediaNode }
+        Install-ClaudeCodeMedia -ClaudeHome $claudeHome -SkillSource $skillSource -BaseUrl $cumobBaseUrl -ApiKey $apiKey
+        return
+    }
+    if ($claudeDesktopSelected) {
+        $desktopConfig = Resolve-ClaudeDesktopConfig -Interactive:$interactive
+        $mediaNode = Get-ClientMediaNode
+        Invoke-ClientMediaInstall $mediaNode 'claude-desktop' $skillSource $desktopConfig $cumobBaseUrl $apiKey
+        return
+    }
 
     Assert-CodexRemoteDiscoveryConfig -ConfigPath $configPath
     $authObject = [PSCustomObject]@{}
@@ -871,6 +1061,11 @@ try {
     $catalogDefaults = Get-RemoteCatalogDefaults -Url $catalogUrl -ApiKey $catalogApiKey
     $defaultModel = $catalogDefaults.Slug
     $defaultReasoningLevel = $catalogDefaults.ReasoningLevel
+    if ($antigravitySelected) {
+        Install-AntigravityGateway -ConfigPath $antigravityConfigPath -BaseUrl $cumobBaseUrl -ApiKey $apiKey `
+            -Interactive:$interactive -ReplaceGateway:$ReplaceAntigravityGateway
+        Invoke-ClientMediaInstall $mediaNode 'antigravity' $skillSource $antigravityConfigPath '' ''
+    }
     $imageRuntime = Ensure-ImageRuntime
 
     $timestamp = Get-Date -Format "yyyyMMdd-HHmmss"

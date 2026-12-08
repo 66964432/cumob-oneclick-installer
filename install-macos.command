@@ -64,5 +64,5 @@ if [ "$status" -eq 0 ]; then
 else
   printf 'Installation failed with exit code %s. Press Return to close this window.\n' "$status"
 fi
-IFS= read -r _
+if [ -t 0 ]; then IFS= read -r _ || true; fi
 exit "$status"

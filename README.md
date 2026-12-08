@@ -1,23 +1,25 @@
-# CUMOB 一键安装器：Codex + Claude Code
+# CUMOB 一键安装器：Codex、Claude Code、Claude Desktop 和 Antigravity
 
 [English](README.en.md)
 
-macOS / Windows 双击入口可安装 Codex；Bash 安装脚本同时支持 Codex 和 Claude Code，并安装最新的 `cumob-media-generation` Skill。
+macOS 和 Windows 双击入口都支持 **Codex、Claude Code、Claude Desktop（媒体 MCP）、Antigravity**。Antigravity 使用 CUMOB 的 Gemini 网关直连，无需登录 Google 或运行 CC Switch。
 
-> 安装器会检测本机客户端，并让你选择 **Codex**、**Claude Code** 或 **两者都装**。使用 `--no-prompt` 时会自动为检测到的客户端安装。
+> 菜单可选一个客户端或「全部安装」。全部安装会跳过未检测到的客户端，只问一次 Key，并逐项报告结果。非交互默认行为不变：Bash 自动选择 Codex / Claude Code；Windows 默认 Codex。
 
-安装后自动完成：
+根据所选客户端，安装后自动完成：
 
 1. 安装最新 `cumob-media-generation` Skill
 2. 写入 CUMOB provider 配置
 3. 配置 CUMOB 远端模型目录 `/v1/codex/models`
 4. 将 CUMOB API Key 合并进 Codex `auth.json`
-5. 支持选择为 Codex 或 Claude Code（或同时）安装
+5. 可为 Antigravity 配置网关、默认对话模型和媒体 Skill，或为 Claude Desktop 注册媒体 MCP
 
 ## 设计目标
 
 - **Codex：** 配置 CUMOB provider、模型目录、权限策略和 `auth.json`，并安装 Skill。
 - **Claude Code：** 配置 `settings.json` 中的 CUMOB / OpenAI-compatible 环境变量，安装 Skill，并创建 `/cumob-media` 命令。
+- **Claude Desktop：** 只注册生图/生视频 MCP 工具，不改聊天路由或登录方式。
+- **Antigravity：** 配置 Gemini 网关和默认对话模型，并安装媒体 Skill；安装后由客户端读取 CUMOB 在线模型目录。
 - 用户只需要下载很小的安装入口，双击即可；安装时从 GitHub 拉取最新 Skill 和配置模板，并从 CUMOB 认证接口读取模型目录。安装完成后可以删除安装器本地副本。
 - 不打包真实 API Key。
 - 重复安装可升级，并在覆盖 Codex 文件前自动备份；Claude Code 已有 Skill 目录也会先改名备份。
@@ -34,6 +36,8 @@ macOS / Windows 双击入口可安装 Codex；Bash 安装脚本同时支持 Code
 | --- | --- | --- |
 | OpenAI Codex | CUMOB provider、模型目录、`config.toml`、`auth.json`、Skill | `~/.codex` |
 | Claude Code | `settings.json` 环境变量、Skill、`/cumob-media` 自定义命令 | `~/.claude` |
+| Claude Desktop | `cumob-media` MCP 工具 | macOS：`~/Library/Application Support/Claude/`；Windows：`%APPDATA%\Claude\` 或客户端包配置目录 |
+| Antigravity | CUMOB `genai` 网关、API Key、默认对话模型、媒体 Skill | `~/.gemini/config/`（Windows：`%USERPROFILE%\.gemini\config\`） |
 
 ### Codex
 
@@ -50,13 +54,25 @@ Claude Code 安装会：
 - 合并或创建 `settings.json`，保留原有设置，并写入 `CUMOB_API_KEY`、`CUMOB_BASE_URL`、`OPENAI_API_KEY` 和 `OPENAI_BASE_URL`；
 - 将 `cumob-media-generation` 安装到 `skills/cumob-media-generation/`；
 - 创建 `commands/cumob-media.md`，可在 Claude Code 中使用 `/cumob-media` 快速调用图片 / 视频 Skill；
-- 如果检测到 `claude` CLI，会优先尝试 `claude plugin install`，失败后自动回退到本地复制安装。
+- macOS 检测到 `claude` CLI 时优先尝试插件安装，失败后复制 Skill；Windows 原生 PowerShell 直接复制，无需 Git Bash 或 WSL。
 
 > Claude Code 的 API Key 会写入 `settings.json` 的环境变量配置；请像保护其他本地密钥一样保护该文件。
 
+### Claude Desktop
+
+退出 Claude Desktop 后选择此项。安装器复用 `cumob-media-generation` 自带的 MCP 服务，需要 Node.js 18+ 和 npm。它会安装锁定依赖，验证 MCP 可用后备份原文件，仅合并 `claude_desktop_config.json` 的 `mcpServers.cumob-media`。如果同时检测到多个配置（例如 Claude 和 Claude-3p），请选择实际使用的配置，或通过 `CLAUDE_DESKTOP_CONFIG_PATH` 指定。重启后可调用生图/生视频工具；桌面端聊天和登录方式不变。
+
+### Antigravity
+
+- 安装前退出 Antigravity。macOS 需要 Python 3 配置网关；Windows 直接使用 PowerShell。媒体 Skill 需要 Node.js 18+，Windows 安装器可按需安装。
+- 安装器只合并 `gateway.enabled`、`gateway.url`、`gateway.apiKey`、`gateway.wireProtocol` 和 `models.defaultModelId`。网关使用 `https://api.cumob.com`（或 `https://api.cumob.cn`），不加 `/v1`；协议使用 `genai`。插件、权限和其他设置不改动。
+- 写入前用 CUMOB Key 检查 `/v1beta/models` 和 `/v1beta/models/{model}`。已有默认模型可用就保留，否则优先选 `gemini-4-argon`，不可用时选目录第一项可用模型；鉴权或校验失败时不改文件。留空只会复用同一 CUMOB 网关的 Key。
+- 覆盖其他供应商网关须确认。已有配置会备份为同目录下的 `config.cumob-backup-*.json`；配置和备份含明文 API Key，请妥善保管。如需恢复，请先退出 Antigravity，再用备份替换 `config.json`。自定义配置位置使用 `ANTIGRAVITY_CONFIG_PATH`。
+- 安装后重启 Antigravity，加载在线 Gemini 目录和 `cumob-media-generation` 媒体 Skill。Skill 复用网关地址和 Key，不另存一份 Key，也不安装本地代理。此目标不包含 Antigravity IDE。
+
 ## 安装前准备
 
-1. 已安装 [Codex](https://chatgpt.com/codex) 和/或 [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
+1. 已安装要配置的客户端：[Codex](https://chatgpt.com/codex)、[Claude Code](https://docs.anthropic.com/en/docs/claude-code)、Claude Desktop 或 Antigravity
 2. 电脑可访问 GitHub 和所选 CUMOB HTTPS 端点；Codex 需要支持 `model_catalog_url` 和 API Key 模型发现
 3. 准备好你的 CUMOB API Key（见下方「如何获取 CUMOB API Key」）
 4. 图片 / 视频生成建议准备 Node.js 18+ 或 Python 3；Windows 缺少运行时时安装器可自动安装 Node.js LTS
@@ -81,7 +97,7 @@ Claude Code 安装会：
 
 ### 推荐步骤
 
-1. 打开 [CUMOB 平台](https://api.cumob.com)
+1. 打开 [CUMOB API Key 页面](https://api.cumob.com/token)
 2. 注册账号，或使用已有账号登录
 3. 在 API Key 页面中创建 / 复制 API Key
 4. 回到本安装器，按提示粘贴该 Key
@@ -93,7 +109,7 @@ Claude Code 安装会：
 
 ## 一键安装（推荐）
 
-> **客户端实现差异：** `install.sh` 支持 Codex / Claude Code / 两者同时安装。Windows 的 `install-windows.cmd` / `install.ps1` 当前负责 Codex 配置和 Windows 图片运行时；Windows 用户如需安装 Claude Code，请在 Git Bash 或 WSL 中运行 `bash install.sh`。
+> 两个平台菜单一致：`1` Codex、`2` Claude Code、`3` Claude Desktop、`4` Antigravity、`5` 全部安装、`Q` 退出。
 
 ### macOS
 
@@ -102,23 +118,23 @@ Claude Code 安装会：
 3. 如果系统提示“无法打开”，请：
    - 右键文件 → 选择“打开”
    - 或到“系统设置 → 隐私与安全性”中允许运行
-4. 按提示输入 CUMOB API Key
+4. 按提示选择客户端并输入 CUMOB API Key
    - 输入时不会显示字符，属正常现象
    - 如果本机已配置过 Key，可直接回车跳过
 6. 看到 `Installation finished` 后，关闭窗口
-7. 重启 Codex / Claude Code，或新建一个任务
+7. 重启所选客户端
 
 ### Windows
 
 1. 下载：[`install-windows.cmd`](https://github.com/66964432/cumob-oneclick-installer/releases/latest/download/install-windows.cmd)
 2. 双击运行
 3. 如果 SmartScreen 拦截，选择“仍要运行”
-4. 按提示选择 Codex / Claude Code / 两者都装
+4. 按提示选择客户端或全部安装
 5. 按提示输入 CUMOB API Key
    - 输入时不会显示字符，属正常现象
    - 如果本机已配置过 Key，可直接回车跳过
 6. 看到 `Installation finished` 后，按任意键关闭窗口
-7. 重启 Codex，或新建一个任务
+7. 重启所选客户端
 
 Parallels 的 `\\Mac\...` 共享目录也可直接运行；启动器会临时映射盘符，以兼容 CMD 不支持 UNC 当前目录的限制。
 
@@ -126,7 +142,7 @@ Parallels 的 `\\Mac\...` 共享目录也可直接运行；启动器会临时映
 
 - 最新安装逻辑
 - 最新配置模板
-- 最新 Skill
+- 最新媒体 Skill，或 Claude Desktop 使用的媒体 MCP 服务
 
 最快安装流程：
 
@@ -149,6 +165,20 @@ git clone https://github.com/66964432/cumob-oneclick-installer.git
 cd cumob-oneclick-installer
 .\install.ps1
 ```
+
+非交互安装前，请安全设置环境变量 `CUMOB_INSTALL_API_KEY`，或复用客户端已有的同域名 Key。以下以 Antigravity 和全部安装为例：
+
+```bash
+bash install.sh --target antigravity --no-prompt
+bash install.sh --all --no-prompt
+```
+
+```powershell
+.\install.ps1 -Target antigravity -NoPrompt
+.\install.ps1 -Target all -NoPrompt
+```
+
+加 `--dry-run` / `-DryRun` 可预览配置路径，不请求网络或写文件。非交互模式确需覆盖其他供应商时，显式加 `--replace-antigravity-gateway` / `-ReplaceAntigravityGateway`。
 
 ## 安装后会写入什么
 
@@ -197,11 +227,15 @@ cd cumob-oneclick-installer
 2. 可以调用媒体 Skill：`cumob-media-generation`；
 3. 生成图片时不再提示缺少 API Key / provider。
 
-**Claude Code（使用 `install.sh` 安装时）**
+**Claude Code**
 
 1. `~/.claude/settings.json` 中存在 CUMOB 环境变量；
 2. `~/.claude/skills/cumob-media-generation/SKILL.md` 存在；
 3. 可以使用 `/cumob-media` 命令。
+
+**Claude Desktop**：重启后检查 `cumob-media` 是否提供 `generate_image`、`generate_video` 两个工具。
+
+**Antigravity**：重启后检查 CUMOB 在线模型列表，并确认已加载 `cumob-media-generation`。媒体工具读取默认位置 `~/.gemini/config/config.json`；可用 `ANTIGRAVITY_CONFIG_PATH` 让安装器针对临时配置做测试。
 
 ## 升级
 
@@ -396,7 +430,7 @@ Claude Code 备份：
 - 已安装 Codex 和/或 Claude Code；
 - 网络可访问 GitHub；
 - macOS / Linux 需要 Bash、curl、unzip，以及 Node.js 18+ 或 Python 3；
-- Windows PowerShell 入口当前配置 Codex；Windows 上安装 Claude Code 请使用 Git Bash 或 WSL 运行 `bash install.sh`；
+- Windows PowerShell 入口支持四个客户端，并可选择全部安装；
 - Claude Code CLI `claude` 可选：存在时安装器会优先尝试插件安装，失败会自动回退；
 - 图片 Skill 优先使用 Node.js 18+ 或 Python 3
 - Windows 安装器会自动检测运行时：

@@ -6,9 +6,10 @@
   "skill_version_policy": "install-time latest from main",
   "model_catalog_source": "selected CUMOB base_url + /codex/models",
   "distribution": "github-first",
-  "packaged_on": "2026-10-29",
-  "display_name_zh": "一键接入自定义路由 - cumob 篇 (Codex / Claude Code)",
-  "display_name_en": "One-Click Installer - CUMOB (Codex / Claude Code)",
+  "packaged_on": "2026-12-08",
+  "display_name_zh": "一键接入自定义路由 - cumob 篇 (Codex / Claude Code / Claude Desktop / Antigravity)",
+  "display_name_en": "One-Click Installer - CUMOB (Codex / Claude Code / Claude Desktop / Antigravity)",
+  "antigravity_model_catalog_source": "selected CUMOB HTTPS origin + /v1beta/models",
   "model_catalog_reference": "payload/cumob-models.json (server publishing reference only)",
   "model_catalog_policy": "authenticated remote discovery managed by Codex; no local override"
 }

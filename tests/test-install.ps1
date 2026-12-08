@@ -324,7 +324,51 @@ localeOverride = "zh-CN"
 
     # Explicit env override selects .cn and skips the prompt.
     $env:CUMOB_BASE_URL = "https://api.cumob.cn/v1"
-    & $localInstaller -NoPrompt
+    $env:ANTIGRAVITY_CONFIG_PATH = Join-Path $testRoot 'antigravity/config.json'
+    $localScripts = Join-Path $localInstallerRoot 'scripts'
+    New-Item -ItemType Directory -Force -Path $localScripts | Out-Null
+    Copy-Item -LiteralPath (Join-Path $rootDir 'scripts/configure-antigravity.ps1') -Destination $localScripts
+    Copy-Item -LiteralPath (Join-Path $rootDir 'scripts/install-client-media.mjs') -Destination $localScripts
+    $originalSkillSource = $env:CUMOB_SKILL_SOURCE_DIR
+    $env:CUMOB_SKILL_SOURCE_DIR = Join-Path $testRoot 'all-skill'
+    & node (Join-Path $PSScriptRoot 'create-media-fixture.mjs') $env:CUMOB_SKILL_SOURCE_DIR
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create media fixture.' }
+    & $localInstaller -NoPrompt -Target both
+    $env:CUMOB_SKILL_SOURCE_DIR = $originalSkillSource
+    $antigravity = [IO.File]::ReadAllText($env:ANTIGRAVITY_CONFIG_PATH) | ConvertFrom-Json
+    if ($antigravity.gateway.url -cne 'https://api.cumob.cn' -or $antigravity.models.defaultModelId -cne 'gemini-4-argon') {
+        throw 'Combined installation did not configure the Antigravity Gemini gateway.'
+    }
+    $env:CLAUDE_HOME = Join-Path $testRoot 'claude-code'
+    $env:CLAUDE_DESKTOP_CONFIG_PATH = Join-Path $testRoot 'desktop/claude_desktop_config.json'
+    $env:CUMOB_SKILL_SOURCE_DIR = Join-Path $testRoot 'all-skill'
+    New-Item -ItemType Directory -Force -Path $env:CLAUDE_HOME, (Split-Path $env:CLAUDE_DESKTOP_CONFIG_PATH) | Out-Null
+    $claudeSettings = Join-Path $env:CLAUDE_HOME 'settings.json'
+    [IO.File]::WriteAllText($claudeSettings, '{"env":{"KEEP":"separate","ANTHROPIC_BASE_URL":"https://keep.invalid"}}')
+    $desktopSeed = '{"mcpServers":{"other":{"command":"keep-me"}},"extra":true}'
+    [IO.File]::WriteAllText($env:CLAUDE_DESKTOP_CONFIG_PATH, $desktopSeed)
+    Copy-Item -LiteralPath (Join-Path $rootDir 'scripts/install-claude-code.ps1') -Destination $localScripts
+    $summary = & $localInstaller -NoPrompt -Target all 6>&1 | Out-String
+    foreach ($client in @('codex', 'claude-code', 'claude-desktop', 'antigravity')) {
+        if (-not $summary.Contains("${client}: configured")) { throw "All-client summary missed $client." }
+    }
+    if ($summary.Contains($env:CUMOB_INSTALL_API_KEY)) { throw 'All-client installation leaked an API key.' }
+    $claude = [IO.File]::ReadAllText($claudeSettings) | ConvertFrom-Json
+    if ($claude.env.KEEP -cne 'separate' -or $claude.env.ANTHROPIC_BASE_URL -cne 'https://keep.invalid' -or
+        $claude.env.CUMOB_API_KEY -cne $env:CUMOB_INSTALL_API_KEY -or $claude.env.CUMOB_BASE_URL -cne 'https://api.cumob.cn/v1' -or
+        -not (Test-Path -LiteralPath (Join-Path $env:CLAUDE_HOME 'commands/cumob-media.md')) -or
+        -not (Test-Path -LiteralPath (Join-Path $env:CLAUDE_HOME 'skills/cumob-media-generation/SKILL.md'))) {
+        throw 'Claude Code install was incomplete or changed its chat gateway.'
+    }
+    $desktop = [IO.File]::ReadAllText($env:CLAUDE_DESKTOP_CONFIG_PATH) | ConvertFrom-Json
+    $media = $desktop.mcpServers.'cumob-media'
+    if (-not $desktop.extra -or $desktop.mcpServers.other.command -cne 'keep-me' -or
+        $media.env.CUMOB_API_KEY -cne $env:CUMOB_INSTALL_API_KEY -or
+        -not (Test-Path -LiteralPath $media.command) -or -not (Test-Path -LiteralPath $media.args[0])) {
+        throw 'Claude Desktop did not preserve settings or register a durable media MCP.'
+    }
+    Remove-Item Env:ANTIGRAVITY_CONFIG_PATH, Env:CLAUDE_HOME, Env:CLAUDE_DESKTOP_CONFIG_PATH
+    $env:CUMOB_SKILL_SOURCE_DIR = $originalSkillSource
     $configAfterCn = [IO.File]::ReadAllText($configPath)
     if (-not $configAfterCn.Contains('model_catalog_url = "https://api.cumob.cn/v1/codex/models"')) {
         throw "CUMOB_BASE_URL override did not select api.cumob.cn"
@@ -470,7 +514,7 @@ localeOverride = "zh-CN"
 } finally {
     Remove-Item Env:CUMOB_INSTALL_API_KEY -ErrorAction SilentlyContinue
     Remove-Item Env:CUMOB_SKILL_SOURCE_DIR -ErrorAction SilentlyContinue
-    foreach ($name in @('CUMOB_TEST_CATALOG', 'CUMOB_TEST_EXPECTED_KEY', 'CUMOB_CODEX_CLIENT_VERSION', 'CUMOB_TEST_REQUESTS', 'CUMOB_TEST_MODE')) { Remove-Item "Env:$name" -ErrorAction SilentlyContinue }
+    foreach ($name in @('CUMOB_TEST_CATALOG', 'CUMOB_TEST_EXPECTED_KEY', 'CUMOB_CODEX_CLIENT_VERSION', 'CUMOB_TEST_REQUESTS', 'CUMOB_TEST_MODE', 'ANTIGRAVITY_CONFIG_PATH', 'CLAUDE_HOME', 'CLAUDE_DESKTOP_CONFIG_PATH')) { Remove-Item "Env:$name" -ErrorAction SilentlyContinue }
     Remove-Item Env:CUMOB_CONFIG_TEMPLATE_URL -ErrorAction SilentlyContinue
     Remove-Item Env:CUMOB_POWERSHELL_FALLBACK_URL -ErrorAction SilentlyContinue
     Remove-Item Env:CUMOB_WINDOWS_IMAGE_LAUNCHER_URL -ErrorAction SilentlyContinue

@@ -311,4 +311,30 @@ assert 'model_catalog_json' not in s
 assert 'api_key_model_discovery = true' in s
 PY
 
+export ANTIGRAVITY_CONFIG_PATH="$TEST_ROOT/antigravity/config.json"
+test ! -e "$ANTIGRAVITY_CONFIG_PATH"
+# Use the same fixture assets as the single-client media installation tests.
+node "$ROOT_DIR/tests/create-media-fixture.mjs" "$TEST_ROOT/all-skill"
+export CUMOB_SKILL_SOURCE_DIR="$TEST_ROOT/all-skill"
+bash "$ROOT_DIR/install.sh" --no-prompt --target codex --target claude-code --target antigravity >/dev/null
+grep -Fq '"wireProtocol": "genai"' "$ANTIGRAVITY_CONFIG_PATH"
+grep -Fq '"defaultModelId": "gemini-4-argon"' "$ANTIGRAVITY_CONFIG_PATH"
+test -f "$CODEX_HOME/config.toml" && test -f "$CLAUDE_HOME/settings.json"
+export CLAUDE_DESKTOP_CONFIG_PATH="$TEST_ROOT/desktop/claude_desktop_config.json"
+mkdir -p "${CLAUDE_DESKTOP_CONFIG_PATH%/*}"
+printf '%s\n' '{"mcpServers":{"other":{"command":"keep-me"}},"extra":true}' > "$CLAUDE_DESKTOP_CONFIG_PATH"
+bash "$ROOT_DIR/install.sh" --no-prompt --all >"$TEST_ROOT/all.log"
+for target in codex claude-code claude-desktop antigravity; do grep -Fq "$target: configured" "$TEST_ROOT/all.log"; done
+node - "$CLAUDE_DESKTOP_CONFIG_PATH" <<'NODE'
+const fs = require('fs');
+const config = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const server = config.mcpServers['cumob-media'];
+if (!config.extra || config.mcpServers.other.command !== 'keep-me' || !fs.existsSync(server.args[0]) ||
+    server.env.CUMOB_API_KEY !== process.env.CUMOB_INSTALL_API_KEY) throw new Error('Invalid Claude Desktop MCP registration');
+NODE
+printf '%s' 'invalid JSON' > "$CLAUDE_DESKTOP_CONFIG_PATH"
+if bash "$ROOT_DIR/install.sh" --no-prompt --all >"$TEST_ROOT/all-failure.log" 2>&1; then exit 1; fi
+grep -Fq 'claude-desktop: failed' "$TEST_ROOT/all-failure.log"
+grep -Fq 'antigravity: configured' "$TEST_ROOT/all-failure.log"
+
 printf '%s\n' "macOS/Linux installer integration test passed."

@@ -31,6 +31,9 @@ jobs:
       - name: Run Windows installer tests
         shell: pwsh
         run: .\tests\test-install.ps1
+      - name: Test Antigravity on Windows PowerShell 5.1
+        shell: powershell
+        run: .\tests\test-antigravity.ps1
 
   release:
     needs: test-windows

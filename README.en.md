@@ -1,23 +1,25 @@
-# CUMOB One-Click Installer: Codex + Claude Code
+# CUMOB One-Click Installer: Codex, Claude Code, Claude Desktop, and Antigravity
 
 [中文](README.md)
 
-The macOS / Windows double-click entry installs Codex; the Bash installer supports Codex and Claude Code and installs the latest `cumob-media-generation` Skill.
+Both macOS and Windows support **Codex, Claude Code, Claude Desktop (media MCP), and Antigravity**. Antigravity connects directly to CUMOB's Gemini gateway without Google sign-in or CC Switch.
 
-> The installer detects available clients and lets you choose **Codex**, **Claude Code**, or **both**. With `--no-prompt`, it automatically installs for detected clients.
+> Select one client or Install all. Install all skips undetected clients, asks for the Key once, and reports each result. Unattended defaults are unchanged: Bash selects detected Codex / Claude Code clients, and Windows defaults to Codex.
 
-After installation, it automatically:
+Depending on the selected client, the installer:
 
 1. Installs the latest `cumob-media-generation` Skill
 2. Writes the CUMOB provider configuration
 3. Configures the authenticated CUMOB remote catalog at `/v1/codex/models`
 4. Merges the CUMOB API Key into Codex `auth.json`
-5. Supports choosing to install for Codex or Claude Code (or both)
+5. Configures the Antigravity gateway, chat model, and media Skill, or registers the Claude Desktop media MCP
 
 ## Goals
 
 - **Codex:** Configure the CUMOB provider, model catalog, permission policy, and `auth.json`, then install the Skill.
 - **Claude Code:** Configure CUMOB / OpenAI-compatible environment variables in `settings.json`, install the Skill, and create the `/cumob-media` command.
+- **Claude Desktop:** Register the image and video MCP tools without changing chat or sign-in.
+- **Antigravity:** Configure the Gemini gateway and default chat model, and install the media Skill. The app reads the CUMOB model catalog directly.
 - Users only need a tiny install entry file and a double-click; the installer pulls the Skill and config template from GitHub and validates the catalog on CUMOB. The local installer copy can be deleted afterward.
 - Real API keys are never packaged.
 - Re-running the installer upgrades safely, backing up Codex files first and renaming an existing Claude Code Skill directory before replacement.
@@ -34,6 +36,8 @@ After installation, it automatically:
 | --- | --- | --- |
 | OpenAI Codex | CUMOB provider, model catalog, `config.toml`, `auth.json`, and Skill | `~/.codex` |
 | Claude Code | `settings.json` environment variables, Skill, and `/cumob-media` custom command | `~/.claude` |
+| Claude Desktop | `cumob-media` MCP tools | macOS: `~/Library/Application Support/Claude/`; Windows: `%APPDATA%\Claude\` or app package config |
+| Antigravity | CUMOB `genai` gateway, API key, default chat model, and media Skill | `~/.gemini/config/config.json` (Windows: `%USERPROFILE%\.gemini\config\config.json`) |
 
 ### Codex
 
@@ -50,13 +54,25 @@ The Claude Code install:
 - Merges or creates `settings.json`, preserving existing settings, and writes `CUMOB_API_KEY`, `CUMOB_BASE_URL`, `OPENAI_API_KEY`, and `OPENAI_BASE_URL`
 - Installs `cumob-media-generation` into `skills/cumob-media-generation/`
 - Creates `commands/cumob-media.md`, making `/cumob-media` available for quick image / video Skill usage
-- Tries `claude plugin install` first when the `claude` CLI is available, then falls back to a local copy if needed
+- macOS tries `claude plugin install` when available, falling back to a local copy; Windows PowerShell copies the Skill directly without Git Bash or WSL.
 
 > The Claude Code API key is stored in the `settings.json` environment configuration. Protect this file like any other local secret.
 
+### Claude Desktop
+
+Quit Claude Desktop before installing. The installer reuses the existing MCP server from `cumob-media-generation` and needs Node.js 18+ and npm. It installs locked dependencies, verifies tool discovery, backs up the existing configuration, and merges only `mcpServers.cumob-media`. If several configs exist, choose the active one or set `CLAUDE_DESKTOP_CONFIG_PATH`. Restart Claude Desktop to use the tools; this does not change chat or sign-in.
+
+### Antigravity
+
+- Quit Antigravity before running the installer. macOS uses Python 3 for gateway setup; Windows uses PowerShell. The media Skill needs Node.js 18+, which the Windows installer can install when needed.
+- Only `gateway.enabled`, `gateway.url`, `gateway.apiKey`, `gateway.wireProtocol`, and `models.defaultModelId` are updated. The gateway uses the CUMOB HTTPS origin without `/v1` and the `genai` wire protocol. Plugins, permissions, and other settings are preserved.
+- Before writing, the installer checks `/v1beta/models` and `/v1beta/models/{model}` with your CUMOB Key. It keeps an available existing default, otherwise prefers `gemini-4-argon`, then the first usable model. A failed check leaves the file unchanged. An empty key prompt only reuses a key from the same CUMOB gateway.
+- Replacing another gateway requires confirmation. Existing config is backed up alongside `config.json` as `config.cumob-backup-*.json`. Both can contain a plaintext key. To restore, quit Antigravity and replace `config.json` with the backup. Override the config path with `ANTIGRAVITY_CONFIG_PATH`.
+- Restart Antigravity to load the catalog and the `cumob-media-generation` Skill. The Skill reuses the gateway URL and Key. This does not configure Antigravity IDE or install a local proxy.
+
 ## Prerequisites
 
-1. Codex and/or Claude Code is installed: [Codex](https://chatgpt.com/codex) / [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
+1. The client you want to configure is installed: [Codex](https://chatgpt.com/codex), [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Claude Desktop, or Antigravity
 2. The machine can access GitHub
 3. You have a CUMOB API Key ready (see “How to Get a CUMOB API Key” below)
 4. Node.js 18+ or Python 3 is recommended for image / video generation; on Windows, the installer can install Node.js LTS when neither runtime is present
@@ -81,7 +97,7 @@ Notes:
 
 ### Recommended steps
 
-1. Open the [CUMOB platform](https://api.cumob.com)
+1. Open the [CUMOB API Key page](https://api.cumob.com/token)
 2. Sign up, or log in with an existing account
 3. Create / copy an API Key in the API Key page
 4. Return to this installer and paste the key when prompted
@@ -93,7 +109,7 @@ If the console labels differ slightly from the wording above, follow the UI on t
 
 ## One-Click Install (Recommended)
 
-> **Client implementation note:** `install.sh` supports Codex / Claude Code / both. The Windows `install-windows.cmd` / `install.ps1` entry currently configures Codex and the Windows image runtime. To install Claude Code on Windows, run `bash install.sh` from Git Bash or WSL.
+> Both launchers use the same menu: `1` Codex, `2` Claude Code, `3` Claude Desktop, `4` Antigravity, `5` Install all, or `Q` Quit.
 
 ### macOS
 
@@ -102,23 +118,23 @@ If the console labels differ slightly from the wording above, follow the UI on t
 3. If macOS blocks the file:
    - Right-click the file → Open
    - Or allow it in System Settings → Privacy & Security
-4. Enter your CUMOB API Key when prompted
+4. Choose a client and enter your CUMOB API Key when prompted
    - Input is hidden by design
    - Press Enter to keep an existing key
 6. Close the window after you see `Installation finished`
-7. Restart Codex / Claude Code, or create a new task
+7. Restart the selected client
 
 ### Windows
 
 1. Download: [`install-windows.cmd`](https://github.com/66964432/cumob-oneclick-installer/releases/latest/download/install-windows.cmd)
 2. Double-click to run
 3. If SmartScreen blocks it, choose Run anyway
-4. Choose Codex / Claude Code / both when prompted
+4. Choose a client or Install all
 5. Enter your CUMOB API Key when prompted
    - Input is hidden by design
    - Press Enter to keep an existing key
 6. Press any key to close the window after `Installation finished`
-7. Restart Codex, or create a new task
+7. Restart the selected client
 
 Parallels shared folders under `\\Mac\...` are supported. The launcher temporarily maps the UNC path to a drive letter for CMD compatibility.
 
@@ -126,7 +142,7 @@ Even if you only download the entry file, the installer still pulls from GitHub:
 
 - Latest installer logic
 - Latest config template
-- Latest Skill
+- Latest media Skill or Claude Desktop media MCP server
 
 Fastest path:
 
@@ -149,6 +165,20 @@ git clone https://github.com/66964432/cumob-oneclick-installer.git
 cd cumob-oneclick-installer
 .\install.ps1
 ```
+
+For unattended installation, securely provide `CUMOB_INSTALL_API_KEY` or keep a compatible key already configured in each client. Examples:
+
+```bash
+bash install.sh --target antigravity --no-prompt
+bash install.sh --all --no-prompt
+```
+
+```powershell
+.\install.ps1 -Target antigravity -NoPrompt
+.\install.ps1 -Target all -NoPrompt
+```
+
+Add `--dry-run` / `-DryRun` to preview the config path without network or file writes. To explicitly replace a third-party gateway in unattended mode, add `--replace-antigravity-gateway` / `-ReplaceAntigravityGateway`.
 
 ## What Gets Written
 
@@ -202,6 +232,10 @@ Check the selected client:
 1. `~/.claude/settings.json` contains the CUMOB environment variables
 2. `~/.claude/skills/cumob-media-generation/SKILL.md` exists
 3. The `/cumob-media` command is available, or Claude Code can invoke the Skill directly
+
+**Claude Desktop:** Restart and confirm that `cumob-media` provides the `generate_image` and `generate_video` tools.
+
+**Antigravity:** Restart and check the CUMOB model catalog and `cumob-media-generation` Skill. The media launcher reads the standard `~/.gemini/config/config.json`; use `ANTIGRAVITY_CONFIG_PATH` to test the installer against a temporary config.
 
 ## Upgrade
 
@@ -397,7 +431,7 @@ Claude Code Skill backup:
 - Codex and/or Claude Code installed
 - Network access to GitHub
 - macOS / Linux: Bash, curl, unzip, and Node.js 18+ or Python 3
-- The Windows PowerShell entry currently configures Codex; use Git Bash or WSL with `bash install.sh` for Claude Code on Windows
+- The Windows PowerShell entry supports all four clients and Install all
 - The Claude Code CLI (`claude`) is optional; when available, the installer tries plugin installation first and falls back automatically
 - The image Skill prefers Node.js 18+ or Python 3
 - The Windows installer detects image runtimes automatically:

@@ -15,6 +15,8 @@ DEFAULT_MERGE_AUTH_PY_URL="https://raw.githubusercontent.com/66964432/cumob-onec
 
 DRY_RUN=0
 NO_PROMPT=0
+REPLACE_ANTIGRAVITY_GATEWAY=0
+INSTALL_ALL=0
 DOWNLOAD_ROOT=""
 FILTERED_CONFIG=""
 NEW_CONFIG=""
@@ -64,6 +66,9 @@ detect_platforms() {
 
 # ── Interactive platform selection ───────────────────────────
 select_platform() {
+  if [ "${#TARGETS[@]}" -gt 0 ]; then
+    return 0
+  fi
   detect_platforms
 
   # In --no-prompt mode, auto-detect and install for all detected platforms.
@@ -112,17 +117,21 @@ select_platform() {
   echo ""
   echo "  1) OpenAI Codex"
   echo "  2) Claude Code"
-  echo "  3) Both (Codex + Claude Code)"
+  echo "  3) Claude Desktop (media MCP)"
+  echo "  4) Antigravity"
+  echo "  5) Install all detected clients"
   echo "  q) Quit"
   echo ""
 
   while true; do
-    printf "${CYAN}Enter choice [1/2/3/q]: ${NC}"
-    read -r choice
+    printf "${CYAN}Enter choice [1-5/q]: ${NC}"
+    IFS= read -r choice || exit 0
     case "$choice" in
       1) TARGETS=(codex);              break ;;
       2) TARGETS=(claude-code);        break ;;
-      3) TARGETS=(codex claude-code);  break ;;
+      3) TARGETS=(claude-desktop); break ;;
+      4) TARGETS=(antigravity); break ;;
+      5) INSTALL_ALL=1; break ;;
       q|Q) info "Cancelled."; exit 0 ;;
       *)  err_msg "Invalid choice, try again." ;;
     esac
@@ -236,19 +245,24 @@ resolve_cumob_base_url() {
 
 usage() {
   printf '%s\n' \
-    "Usage: ./install.sh [--dry-run] [--no-prompt]" \
+    "Usage: ./install.sh [--dry-run] [--no-prompt] [--target CLIENT]..." \
     "" \
     "Installs the CUMOB API gateway configuration and cumob-media-generation" \
-    "skill for OpenAI Codex and/or Claude Code." \
+    "skill for Codex, Claude Code, and Antigravity, or Claude Desktop media MCP." \
     "" \
     "Options:" \
     "  --dry-run     Show what would be done without changing any files." \
     "  --no-prompt   Auto-detect platforms and install without interactive prompts." \
+    "  --target      Select codex, claude-code, claude-desktop, or antigravity (repeatable)." \
+    "  --all         Install for all detected clients, reporting each result." \
+    "  --replace-antigravity-gateway  Allow replacing a non-CUMOB gateway." \
     "  -h, --help    Show this help message." \
     "" \
     "Environment variables:" \
     "  CODEX_HOME                  Override the Codex home directory (default: ~/.codex)." \
     "  CLAUDE_HOME                 Override the Claude Code home directory (default: ~/.claude)." \
+    "  ANTIGRAVITY_CONFIG_PATH     Override ~/.gemini/config/config.json." \
+    "  CLAUDE_DESKTOP_CONFIG_PATH  Select a Claude Desktop config explicitly." \
     "  CUMOB_INSTALL_API_KEY       Set the API key without a command-line argument." \
     "  CUMOB_SKILL_URL             Override the GitHub Skill archive URL." \
     "  CUMOB_SKILL_ARCHIVE         Local Skill zip path, or Skill archive URL." \
@@ -260,7 +274,9 @@ usage() {
     "" \
     "Supported platforms:" \
     "  - OpenAI Codex   (config.toml + auth.json in CODEX_HOME)" \
-    "  - Claude Code    (settings.json in CLAUDE_HOME, skill symlink, /cumob-media command)"
+    "  - Claude Code    (settings.json in CLAUDE_HOME, skill symlink, /cumob-media command)" \
+    "  - Claude Desktop (media MCP only)" \
+    "  - Antigravity    (Gemini gateway, default chat model, and media Skill)"
 }
 
 while [ "$#" -gt 0 ]; do
@@ -270,6 +286,16 @@ while [ "$#" -gt 0 ]; do
       ;;
     --no-prompt)
       NO_PROMPT=1
+      ;;
+    --target)
+      case "${2:-}" in
+        codex|claude-code|claude-desktop|antigravity) TARGETS+=("$2"); shift ;;
+        *) err_msg "--target requires codex, claude-code, claude-desktop, or antigravity."; exit 2 ;;
+      esac
+      ;;
+    --all) INSTALL_ALL=1 ;;
+    --replace-antigravity-gateway)
+      REPLACE_ANTIGRAVITY_GATEWAY=1
       ;;
     -h|--help)
       usage
@@ -407,66 +433,65 @@ configure_claude_code() {
 
   mkdir -p "$claude_home"
 
-  if [ -f "$settings_file" ]; then
-    # Merge env keys into existing settings.json using python3 or node
-    if command -v python3 >/dev/null 2>&1; then
-      python3 - "$settings_file" "$api_key" "$cumob_base_url" <<'PYEOF'
-import json, sys
-settings_path, key, base_url = sys.argv[1], sys.argv[2], sys.argv[3]
-with open(settings_path) as f:
-    data = json.load(f)
-env = data.setdefault("env", {})
-if key:
-    env["CUMOB_API_KEY"] = key
-    env["OPENAI_API_KEY"] = key
-env["CUMOB_BASE_URL"] = base_url
-env["OPENAI_BASE_URL"] = base_url
-with open(settings_path, "w") as f:
-    json.dump(data, f, indent=2)
-    f.write("\n")
-PYEOF
-    elif command -v node >/dev/null 2>&1; then
-      node - "$settings_file" "$api_key" "$cumob_base_url" <<'NODEEOF'
-const fs = require("fs");
-const [,, settingsPath, key, baseUrl] = process.argv;
-let data = {};
-try { data = JSON.parse(fs.readFileSync(settingsPath, "utf8")); } catch {}
-if (!data.env) data.env = {};
-if (key) { data.env.CUMOB_API_KEY = key; data.env.OPENAI_API_KEY = key; }
-data.env.CUMOB_BASE_URL = baseUrl;
-data.env.OPENAI_BASE_URL = baseUrl;
-fs.writeFileSync(settingsPath, JSON.stringify(data, null, 2) + "\n");
-NODEEOF
-    else
-      printf '%s\n' "Cannot update settings.json: neither python3 nor node found." >&2
-      return 1
-    fi
-  else
-    # Create new settings.json
-    if [ -n "$api_key" ]; then
-      cat > "$settings_file" <<JSONEOF
-{
-  "env": {
-    "CUMOB_API_KEY": "$api_key",
-    "CUMOB_BASE_URL": "$cumob_base_url",
-    "OPENAI_API_KEY": "$api_key",
-    "OPENAI_BASE_URL": "$cumob_base_url"
-  }
-}
-JSONEOF
-    else
-      cat > "$settings_file" <<JSONEOF
-{
-  "env": {
-    "CUMOB_BASE_URL": "$cumob_base_url",
-    "OPENAI_BASE_URL": "$cumob_base_url"
-  }
-}
-JSONEOF
-    fi
-  fi
+  if command -v python3 >/dev/null 2>&1; then
+    CUMOB_INSTALL_API_KEY="$api_key" python3 - "$settings_file" "$cumob_base_url" <<'PYEOF'
+import json, os, sys, tempfile
+from pathlib import Path
 
-  chmod 600 "$settings_file"
+file = Path(sys.argv[1])
+try:
+    if file.is_symlink():
+        raise ValueError()
+    data = json.loads(file.read_text(encoding="utf-8-sig")) if file.exists() else {}
+    if not isinstance(data, dict) or not isinstance(data.get("env", {}), dict):
+        raise ValueError()
+    env = data.setdefault("env", {})
+    key = os.environ.get("CUMOB_INSTALL_API_KEY")
+    if key:
+        env.update(CUMOB_API_KEY=key, OPENAI_API_KEY=key)
+    env.update(CUMOB_BASE_URL=sys.argv[2], OPENAI_BASE_URL=sys.argv[2])
+except (ValueError, OSError):
+    sys.exit("Claude Code settings.json could not be read safely; no settings were changed.")
+temp = None
+try:
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=file.parent, delete=False) as f:
+        temp = f.name
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.replace(temp, file)
+finally:
+    if temp and os.path.exists(temp):
+        os.unlink(temp)
+PYEOF
+  elif command -v node >/dev/null 2>&1; then
+    CUMOB_INSTALL_API_KEY="$api_key" node - "$settings_file" "$cumob_base_url" <<'NODEEOF'
+const fs = require("node:fs");
+const [,, file, baseUrl] = process.argv;
+const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const key = process.env.CUMOB_INSTALL_API_KEY;
+const temp = file + ".cumob-" + process.pid + ".tmp";
+try {
+  let data = {};
+  try {
+    if (!fs.lstatSync(file).isFile()) throw new Error();
+    data = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+  } catch (error) { if (error.code !== "ENOENT") throw error; }
+  if (!object(data) || ("env" in data && !object(data.env))) throw new Error();
+  data.env ??= {};
+  if (key) Object.assign(data.env, { CUMOB_API_KEY: key, OPENAI_API_KEY: key });
+  Object.assign(data.env, { CUMOB_BASE_URL: baseUrl, OPENAI_BASE_URL: baseUrl });
+  fs.writeFileSync(temp, JSON.stringify(data, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+  try { fs.renameSync(temp, file); }
+  finally { fs.rmSync(temp, { force: true }); }
+} catch {
+  console.error("Claude Code settings.json could not be updated safely.");
+  process.exitCode = 1;
+}
+NODEEOF
+  else
+    err_msg "Cannot update Claude Code settings: neither python3 nor node found."
+    return 1
+  fi
   ok "Claude Code settings.json configured: $settings_file"
 }
 
@@ -542,11 +567,153 @@ PREVIOUS_LEGACY_SKILL_TARGET="$SKILLS_DIR/cumob-image-generation4codex"
 CATALOG_TARGET="$CODEX_HOME/model-catalogs/cumob-models.json"
 CONFIG_PATH="$CODEX_HOME/config.toml"
 AUTH_PATH="$CODEX_HOME/auth.json"
+ANTIGRAVITY_CONFIG_PATH="${ANTIGRAVITY_CONFIG_PATH:-$HOME/.gemini/config/config.json}"
+
+install_antigravity() {
+  if ! command -v python3 >/dev/null 2>&1; then
+    err_msg "Python 3 is required to configure Antigravity on macOS."
+    return 1
+  fi
+  set -- "$ANTIGRAVITY_CONFIG_PATH"
+  if [ "$NO_PROMPT" -eq 0 ] && [ -t 0 ]; then set -- "$@" --interactive; fi
+  if [ "$REPLACE_ANTIGRAVITY_GATEWAY" -eq 1 ]; then set -- "$@" --replace-gateway; fi
+  CUMOB_ANTIGRAVITY_URL="${antigravity_url:-${CUMOB_BASE_URL:-}}" CUMOB_INSTALL_API_KEY="$api_key" \
+    python3 "$SCRIPT_DIR/scripts/configure_antigravity.py" "$@"
+  node "$SCRIPT_DIR/scripts/install-client-media.mjs" antigravity "$SKILL_SOURCE" "$ANTIGRAVITY_CONFIG_PATH"
+  ok "Restart Antigravity to load the CUMOB gateway, online models, and media Skill."
+}
+
+read_install_key() {
+  api_key="${CUMOB_INSTALL_API_KEY:-}"
+  if [ -z "$api_key" ] && [ "$NO_PROMPT" -eq 0 ] && [ -t 0 ]; then
+    printf '%s\n' 'Create or copy a CUMOB API Key: https://api.cumob.com/token'
+    printf '%s' 'CUMOB API Key (leave blank to use existing credentials): '
+    IFS= read -r -s api_key
+    printf '\n'
+  fi
+}
+
+desktop_config_base() {
+  case "$(uname -s)" in
+    Darwin) printf '%s\n' "$HOME/Library/Application Support" ;;
+    MINGW*|MSYS*|CYGWIN*) printf '%s\n' "${APPDATA:-$HOME/AppData/Roaming}" ;;
+    *) printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}" ;;
+  esac
+}
+
+resolve_desktop_config() {
+  local base standard third_party choice
+  if [ -n "${CLAUDE_DESKTOP_CONFIG_PATH:-}" ]; then printf '%s\n' "$CLAUDE_DESKTOP_CONFIG_PATH"; return; fi
+  base="$(desktop_config_base)"
+  standard="$base/Claude/claude_desktop_config.json"
+  third_party="$base/Claude-3p/claude_desktop_config.json"
+  if { [ -f "$standard" ] && [ -f "$third_party" ]; } ||
+     { [ ! -f "$standard" ] && [ ! -f "$third_party" ] && [ -d "${standard%/*}" ] && [ -d "${third_party%/*}" ]; }; then
+    if [ "$NO_PROMPT" -eq 1 ] || [ ! -t 0 ]; then
+      err_msg 'Both Claude Desktop variants exist. Set CLAUDE_DESKTOP_CONFIG_PATH to select one.'
+      return 1
+    fi
+    printf '%s\n' 'Choose Claude Desktop: 1) Claude  2) Claude-3p' >&2
+    IFS= read -r choice
+    case "$choice" in
+      1) printf '%s\n' "$standard" ;;
+      2) printf '%s\n' "$third_party" ;;
+      *) err_msg 'No Claude Desktop configuration selected.'; return 1 ;;
+    esac
+  elif [ -f "$third_party" ] || { [ ! -f "$standard" ] && [ -d "${third_party%/*}" ] && [ ! -d "${standard%/*}" ]; }; then
+    printf '%s\n' "$third_party"
+  else
+    printf '%s\n' "$standard"
+  fi
+}
+
+require_media_node() {
+  if ! command -v node >/dev/null 2>&1 || ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) < 18 ? 1 : 0)'; then
+    err_msg 'Node.js 18+ is required for this media integration. Install Node.js and retry.'
+    return 1
+  fi
+}
+
+install_all_detected() {
+  local target base status=0 selected=0 shared_url summary=() flags=() desktop_override="${CLAUDE_DESKTOP_CONFIG_PATH:-}"
+  detect_platforms
+  base="$(desktop_config_base)"
+  local has_desktop=false has_anti=false
+  if [ -n "$desktop_override" ] || [ -d "$base/Claude" ] || [ -d "$base/Claude-3p" ] ||
+      [ -d /Applications/Claude.app ] || [ -d /Applications/Claude-3p.app ] ||
+      [ -d "$HOME/Applications/Claude.app" ] || [ -d "$HOME/Applications/Claude-3p.app" ]; then has_desktop=true; fi
+  if [ -f "$ANTIGRAVITY_CONFIG_PATH" ] || command -v agy >/dev/null 2>&1 || command -v antigravity >/dev/null 2>&1 ||
+      [ -d /Applications/Antigravity.app ] || [ -d "$HOME/Applications/Antigravity.app" ]; then has_anti=true; fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    flags+=(--dry-run)
+  elif $HAS_CODEX || $HAS_CLAUDE || $has_desktop || $has_anti; then
+    read_install_key
+    shared_url="$(resolve_cumob_base_url "$CONFIG_PATH" "$NO_PROMPT")"
+  fi
+  if [ "$REPLACE_ANTIGRAVITY_GATEWAY" -eq 1 ]; then flags+=(--replace-antigravity-gateway); fi
+  for target in codex claude-code claude-desktop antigravity; do
+    case "$target" in
+      codex) $HAS_CODEX || { summary+=("$target: skipped (not detected)"); continue; } ;;
+      claude-code) $HAS_CLAUDE || { summary+=("$target: skipped (not detected)"); continue; } ;;
+      claude-desktop)
+        $has_desktop || { summary+=("$target: skipped (not detected)"); continue; }
+        if [ "$DRY_RUN" -eq 0 ] && ! desktop_override="$(resolve_desktop_config)"; then
+          status=1; summary+=("$target: failed (no configuration selected)"); continue
+        fi ;;
+      antigravity) $has_anti || { summary+=("$target: skipped (not detected)"); continue; } ;;
+    esac
+    selected=1
+    if CUMOB_INSTALL_API_KEY="${api_key:-}" CUMOB_BASE_URL="${shared_url:-${CUMOB_BASE_URL:-}}" \
+        CLAUDE_DESKTOP_CONFIG_PATH="$desktop_override" bash "$SCRIPT_DIR/install.sh" --no-prompt --target "$target" ${flags[@]+"${flags[@]}"}; then
+      if [ "$DRY_RUN" -eq 1 ]; then summary+=("$target: planned"); else summary+=("$target: configured"); fi
+    else
+      status=1; summary+=("$target: failed")
+    fi
+  done
+  printf '\nAll-client installation summary:\n  %s\n' "${summary[0]}"
+  printf '  %s\n' "${summary[@]:1}"
+  if [ "$selected" -eq 0 ]; then warn_msg 'No client was configured. Select a client explicitly to configure it.'; fi
+  return "$status"
+}
 
 # ── Platform selection (right after argument parsing) ────────
-select_platform
+if [ "$INSTALL_ALL" -eq 0 ]; then select_platform; fi
+if [ "$INSTALL_ALL" -eq 1 ]; then
+  if [ "${#TARGETS[@]}" -gt 0 ]; then err_msg 'Use --all or --target, not both.'; exit 2; fi
+  install_all_detected
+  exit 0
+fi
+
+# Do not fetch Codex/Claude assets or install media tooling for Antigravity alone.
+CODEX_SELECTED=false
+CLAUDE_SELECTED=false
+ANTIGRAVITY_SELECTED=false
+DESKTOP_SELECTED=false
+for t in "${TARGETS[@]}"; do
+  case "$t" in
+    codex) CODEX_SELECTED=true ;;
+    claude-code) CLAUDE_SELECTED=true ;;
+    antigravity) ANTIGRAVITY_SELECTED=true ;;
+    claude-desktop) DESKTOP_SELECTED=true ;;
+  esac
+done
 
 if [ "$DRY_RUN" -eq 1 ]; then
+  if $DESKTOP_SELECTED; then
+    printf '%s\n' 'Claude Desktop: media MCP only.' "Claude Desktop config: ${CLAUDE_DESKTOP_CONFIG_PATH:-$(desktop_config_base)/{Claude,Claude-3p}/claude_desktop_config.json}"
+  fi
+  if $ANTIGRAVITY_SELECTED; then
+    printf '%s\n' 'Antigravity: Gemini gateway and media Skill.' \
+      "Antigravity config target: $ANTIGRAVITY_CONFIG_PATH" \
+      'Antigravity remote model discovery: /v1beta/models (authenticated CUMOB HTTPS endpoint)'
+  fi
+  if $CLAUDE_SELECTED; then
+    printf '%s\n' "Claude Code settings target: $CLAUDE_HOME/settings.json" 'Claude Code: media Skill and /cumob-media command.'
+  fi
+  if ! $CODEX_SELECTED; then
+    printf '%s\n' 'Dry run only; no files will be changed.' "Selected platforms: ${TARGETS[*]}"
+    exit 0
+  fi
   printf '%s\n' \
     "Dry run only; no files will be changed." \
     "Selected platforms: ${TARGETS[*]}" \
@@ -562,13 +729,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   exit 0
 fi
 
-# ── Check if Codex is a target (need runtime assets only for Codex) ──
-CODEX_SELECTED=false
-CLAUDE_SELECTED=false
-for t in "${TARGETS[@]}"; do
-  if [ "$t" = "codex" ]; then CODEX_SELECTED=true; fi
-  if [ "$t" = "claude-code" ]; then CLAUDE_SELECTED=true; fi
-done
+if $ANTIGRAVITY_SELECTED || $DESKTOP_SELECTED; then require_media_node; fi
 
 if $CODEX_SELECTED; then
   ensure_runtime_assets
@@ -620,18 +781,29 @@ if [ -f "$SKILL_SOURCE/VERSION" ]; then
   skill_version="$(sed -n '1p' "$SKILL_SOURCE/VERSION" | tr -d '\r')"
 fi
 
-api_key="${CUMOB_INSTALL_API_KEY:-}"
-if [ -z "$api_key" ] && [ "$NO_PROMPT" -eq 0 ] && [ -t 0 ]; then
-  printf '%s' "CUMOB API Key (leave blank to keep existing config): "
-  IFS= read -r -s api_key
-  printf '\n'
-fi
+read_install_key
 
+if $ANTIGRAVITY_SELECTED; then
+  node "$SCRIPT_DIR/scripts/install-client-media.mjs" check-antigravity "$SKILL_SOURCE" "$ANTIGRAVITY_CONFIG_PATH"
+  if ! $CODEX_SELECTED && ! $CLAUDE_SELECTED && ! $DESKTOP_SELECTED; then
+    install_antigravity
+    exit 0
+  fi
+fi
 cumob_base_url="$(resolve_cumob_base_url "$CONFIG_PATH" "$NO_PROMPT")"
 catalog_url="$cumob_base_url/codex/models"
 if $CODEX_SELECTED; then
   info "Validating remote Codex model catalog ..."
   resolve_remote_catalog_defaults
+fi
+if $ANTIGRAVITY_SELECTED; then
+  antigravity_url="$cumob_base_url" install_antigravity
+fi
+if $DESKTOP_SELECTED; then
+  desktop_config="$(resolve_desktop_config)"
+  CUMOB_MEDIA_INSTALL_URL="$cumob_base_url" CUMOB_INSTALL_API_KEY="$api_key" \
+    node "$SCRIPT_DIR/scripts/install-client-media.mjs" claude-desktop "$SKILL_SOURCE" "$desktop_config"
+  if ! $CODEX_SELECTED && ! $CLAUDE_SELECTED; then exit 0; fi
 fi
 
 timestamp="$(date '+%Y%m%d-%H%M%S')"
