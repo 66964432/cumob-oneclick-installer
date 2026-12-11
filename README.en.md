@@ -1,4 +1,4 @@
-# CUMOB One-Click Installer: Connect Codex, Claude, and Antigravity to the CUMOB API
+# CUMOB One-Click Installer: No login, no subscription, connect Codex, Claude, and Antigravity to the CUMOB API
 
 [中文](README.md)
 
