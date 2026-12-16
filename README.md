@@ -77,6 +77,8 @@ Claude Code 安装会：
 3. 准备好你的 CUMOB API Key（见下方「如何获取 CUMOB API Key」）
 4. 图片 / 视频生成建议准备 Node.js 18+ 或 Python 3；Windows 缺少运行时时安装器可自动安装 Node.js LTS
 
+双击安装和下方的免 Git 命令行安装均无需预装 Git。只有使用 `git clone` 从源码安装时才需要 Git。
+
 ## 如何获取 CUMOB API Key
 
 安装器本身不提供密钥，需要先到 CUMOB 平台[https://api.cumob.com](https://api.cumob.com)注册 / 登录后自行创建。
@@ -107,11 +109,19 @@ Claude Code 安装会：
 
 如果平台页面里的菜单名称与上述描述不完全一致，以控制台实际文案为准；只要能创建并复制 API Key 即可。
 
-## 一键安装（推荐）
+## 安装方式
+
+| 安装方式 | 适用用户 | 是否需要 Git |
+| --- | --- | --- |
+| 双击安装（推荐） | 普通用户 | 否 |
+| 命令行安装（无需 Git） | 习惯使用终端的用户 | 否 |
+| Git 源码安装 | 开发者 | 是 |
+
+### 方式一 · 双击安装（推荐）
 
 > 两个平台菜单一致：`1` Codex、`2` Claude Code、`3` Claude Desktop、`4` Antigravity、`5` 全部安装、`Q` 退出。
 
-### macOS
+#### macOS
 
 1. 下载：[`install-macos.command`](https://github.com/66964432/cumob-oneclick-installer/releases/latest/download/install-macos.command)
 2. 双击运行
@@ -121,10 +131,10 @@ Claude Code 安装会：
 4. 按提示选择客户端并输入 CUMOB API Key
    - 输入时不会显示字符，属正常现象
    - 如果本机已配置过 Key，可直接回车跳过
-6. 看到 `Installation finished` 后，关闭窗口
-7. 重启所选客户端
+5. 看到 `Installation finished` 后，关闭窗口
+6. 重启所选客户端
 
-### Windows
+#### Windows
 
 1. 下载：[`install-windows.cmd`](https://github.com/66964432/cumob-oneclick-installer/releases/latest/download/install-windows.cmd)
 2. 双击运行
@@ -148,7 +158,33 @@ Parallels 的 `\\Mac\...` 共享目录也可直接运行；启动器会临时映
 
 **下载入口 → 双击安装 → 选择客户端 → 输入 API Key → 重启客户端**
 
-## 从源码安装
+### 方式二 · 命令行安装（无需 Git）
+
+请在可写的空目录中执行，避免覆盖已有的同名安装入口。命令会下载官方发布的入口文件，并在下载成功后运行。随后按提示选择客户端、输入 API Key，完成后重启所选客户端。
+
+#### macOS / Linux
+
+需要 Bash、curl 和 unzip。下面的命令复用 macOS 安装入口，Linux 尚未完成实机验证。
+
+```bash
+curl -fsSL https://github.com/66964432/cumob-oneclick-installer/releases/latest/download/install-macos.command -o install-macos.command && bash install-macos.command
+```
+
+#### Windows（CMD 和 PowerShell 通用）
+
+需要 `curl.exe` 和 Windows PowerShell 5.1。Windows 10 1803 及以上版本和 Windows 11 默认内置 `curl.exe`。请完整复制这一行，保留外层的 `cmd.exe /d /c` 和双引号，使下载和执行逻辑在 CMD 中处理。
+
+```cmd
+cmd.exe /d /c "curl.exe -fL https://github.com/66964432/cumob-oneclick-installer/releases/latest/download/install-windows.cmd -o install-windows.cmd && .\install-windows.cmd"
+```
+
+`&&` 确保下载失败时不会运行安装入口。这两种命令均复用现有安装器，不改变配置流程。Windows 通用命令尚未在本次修改中进行实机验证。
+
+### 方式三 · Git 源码安装（开发者）
+
+此方式需要提前安装 Git。先运行 `git --version` 检查是否可用。若未安装，请从 [Git 官网](https://git-scm.com/downloads) 选择对应系统下载安装，然后重新打开终端再检查。
+
+不希望安装 Git 的用户可以选择上方的双击安装或免 Git 命令行安装，也可以从 [GitHub 下载源码 ZIP](https://github.com/66964432/cumob-oneclick-installer/archive/refs/heads/main.zip)，解压后进入目录，运行对应平台的安装脚本。
 
 macOS / Linux：
 
@@ -166,7 +202,9 @@ cd cumob-oneclick-installer
 .\install.ps1
 ```
 
-非交互安装前，请安全设置环境变量 `CUMOB_INSTALL_API_KEY`，或复用客户端已有的同域名 Key。以下以 Antigravity 和全部安装为例：
+## 非交互安装
+
+以下命令在已克隆或解压的源码目录中执行。非交互安装前，请安全设置环境变量 `CUMOB_INSTALL_API_KEY`，或复用客户端已有的同域名 Key。以下以 Antigravity 和全部安装为例：
 
 ```bash
 bash install.sh --target antigravity --no-prompt
@@ -425,10 +463,43 @@ Claude Code 备份：
 
 - 已有 Skill：`~/.claude/skills/cumob-media-generation.bak.YYYYMMDD-HHMMSS/`
 
+### 6. 安装是否必须有 Git？
+
+双击安装和免 Git 命令行安装均无需 Git，安装器会通过 HTTP 下载 ZIP 并解压。只有使用 `git clone` 下载源码时需要预装 Git。
+
+### 7. 提示 `git` 不是内部或外部命令，或 `command not found`
+
+先运行 `git --version` 检查。若不可用，请从 [Git 官网](https://git-scm.com/downloads) 安装 Git，重新打开终端后再次检查。已安装但仍无法识别时，检查 Git 是否加入 PATH。也可以直接使用上方的免 Git 安装方式。
+
+### 8. 提示 `Invoke-WebRequest` 无法识别
+
+`Invoke-WebRequest` 是 PowerShell 命令，在 CMD 中运行会出现此错误。请使用上方完整的 Windows 通用命令，它可从 CMD 或 PowerShell 启动。也可以打开 PowerShell 后再执行 `Invoke-WebRequest`。
+
+### 9. 提示 `curl.exe` 无法识别
+
+这表示系统未提供 `curl.exe`，或 PATH 中找不到它。最简单的办法是使用上方的 Windows 双击安装入口，该入口使用 PowerShell 下载文件，无需 curl 或 Git。
+
+也可以打开 **Windows PowerShell**，在可写的空目录中执行以下两行。确认第一行下载成功后，再执行第二行。
+
+```powershell
+Invoke-WebRequest -Uri "https://github.com/66964432/cumob-oneclick-installer/releases/latest/download/install-windows.cmd" -OutFile "install-windows.cmd" -ErrorAction Stop
+.\install-windows.cmd
+```
+
+请勿在 CMD 中执行上述 PowerShell 专用命令。
+
+### 10. 无法访问 GitHub 或下载安装器失败怎么办？
+
+检查网络、代理和防火墙，确认能访问本项目的 [最新发布页](https://github.com/66964432/cumob-oneclick-installer/releases/latest) 和 [源码 ZIP](https://github.com/66964432/cumob-oneclick-installer/archive/refs/heads/main.zip)。能打开仓库主页但无法下载时，还需要检查代理 / 防火墙是否允许 GitHub 重定向后的下载域名，例如 `release-assets.githubusercontent.com` 和 `codeload.github.com`。
+
+命令行下载失败时不要手动运行残留或未下载完整的入口文件。网络恢复后重新下载，也可以使用浏览器下载发布页中的入口文件再双击运行。安装过程中仍需访问 GitHub 获取最新安装逻辑和 Skill，仅下载入口文件无法完成离线安装。
+
 ## 运行要求
 
 - 已安装 Codex 和/或 Claude Code；
 - 网络可访问 GitHub；
+- 双击安装和免 Git 命令行安装无需 Git，`git clone` 源码安装需要 Git。
+- Windows 通用下载命令需要 `curl.exe`，缺少时可使用双击入口或 PowerShell 下载。
 - macOS / Linux 需要 Bash、curl、unzip，以及 Node.js 18+ 或 Python 3；
 - Windows PowerShell 入口支持四个客户端，并可选择全部安装；
 - Claude Code CLI `claude` 可选：存在时安装器会优先尝试插件安装，失败会自动回退；

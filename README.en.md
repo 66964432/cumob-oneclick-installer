@@ -77,6 +77,8 @@ Quit Claude Desktop before installing. The installer reuses the existing MCP ser
 3. You have a CUMOB API Key ready (see “How to Get a CUMOB API Key” below)
 4. Node.js 18+ or Python 3 is recommended for image / video generation; on Windows, the installer can install Node.js LTS when neither runtime is present
 
+Double-click installation and the Git-free command-line method below work without Git. Git is required only when downloading the source with `git clone`.
+
 ## How to Get a CUMOB API Key
 
 This installer does not ship any API key. Create one yourself after signing in to the CUMOB platform at https://api.cumob.com.
@@ -107,11 +109,19 @@ Notes:
 
 If the console labels differ slightly from the wording above, follow the UI on the platform. As long as you can create and copy an API Key, you are ready.
 
-## One-Click Install (Recommended)
+## Installation Methods
+
+| Method | Intended users | Requires Git |
+| --- | --- | --- |
+| Double-click install (recommended) | General users | No |
+| Command-line install without Git | Terminal users | No |
+| Install from Git source | Developers | Yes |
+
+### Method 1 · Double-Click Install (Recommended)
 
 > Both launchers use the same menu: `1` Codex, `2` Claude Code, `3` Claude Desktop, `4` Antigravity, `5` Install all, or `Q` Quit.
 
-### macOS
+#### macOS
 
 1. Download: [`install-macos.command`](https://github.com/66964432/cumob-oneclick-installer/releases/latest/download/install-macos.command)
 2. Double-click to run
@@ -121,10 +131,10 @@ If the console labels differ slightly from the wording above, follow the UI on t
 4. Choose a client and enter your CUMOB API Key when prompted
    - Input is hidden by design
    - Press Enter to keep an existing key
-6. Close the window after you see `Installation finished`
-7. Restart the selected client
+5. Close the window after you see `Installation finished`
+6. Restart the selected client
 
-### Windows
+#### Windows
 
 1. Download: [`install-windows.cmd`](https://github.com/66964432/cumob-oneclick-installer/releases/latest/download/install-windows.cmd)
 2. Double-click to run
@@ -148,7 +158,33 @@ Fastest path:
 
 **Download entry → Double-click → Choose client → Enter API Key → Restart client**
 
-## Install From Source
+### Method 2 · Command-Line Install Without Git
+
+Run these commands in an empty, writable directory to avoid overwriting an existing launcher with the same name. Each command downloads the official release launcher and runs it after a successful download. Follow the prompts to select a client and enter your API Key, then restart the selected client when installation finishes.
+
+#### macOS / Linux
+
+Requires Bash, curl, and unzip. This command reuses the macOS launcher. It has not yet been tested on Linux.
+
+```bash
+curl -fsSL https://github.com/66964432/cumob-oneclick-installer/releases/latest/download/install-macos.command -o install-macos.command && bash install-macos.command
+```
+
+#### Windows (CMD and PowerShell)
+
+Requires `curl.exe` and Windows PowerShell 5.1. Windows 10 version 1803 and later, and Windows 11, include `curl.exe` by default. Copy the entire line, including the outer `cmd.exe /d /c` and double quotes, so that CMD handles the download and execution logic.
+
+```cmd
+cmd.exe /d /c "curl.exe -fL https://github.com/66964432/cumob-oneclick-installer/releases/latest/download/install-windows.cmd -o install-windows.cmd && .\install-windows.cmd"
+```
+
+The `&&` operator prevents the launcher from running if the download fails. Both commands reuse the existing installer and configuration workflow. The Windows command has not been tested on Windows as part of this documentation update.
+
+### Method 3 · Install From Git Source (Developers)
+
+Install Git before using this method. Run `git --version` to check whether it is available. If needed, download and install the version for your system from the [Git website](https://git-scm.com/downloads), then reopen your terminal and check again.
+
+You can also use the double-click or Git-free command-line method above, or [download the source ZIP from GitHub](https://github.com/66964432/cumob-oneclick-installer/archive/refs/heads/main.zip), extract it, enter the extracted directory, and run the installer script for your platform.
 
 macOS / Linux:
 
@@ -166,7 +202,9 @@ cd cumob-oneclick-installer
 .\install.ps1
 ```
 
-For unattended installation, securely provide `CUMOB_INSTALL_API_KEY` or keep a compatible key already configured in each client. Examples:
+## Unattended Installation
+
+Run the following commands from the cloned or extracted source directory. For unattended installation, securely provide `CUMOB_INSTALL_API_KEY` or keep a compatible key already configured in each client. The examples select Antigravity or all clients.
 
 ```bash
 bash install.sh --target antigravity --no-prompt
@@ -426,10 +464,43 @@ Claude Code Skill backup:
 
 - `~/.claude/skills/cumob-media-generation.bak.YYYYMMDD-HHMMSS/`
 
+### 6. Is Git required to install?
+
+Double-click installation and the Git-free command-line method work without Git. The installer downloads ZIP archives over HTTP and extracts them. Git is required only when downloading the source with `git clone`.
+
+### 7. Git is not recognized or reports `command not found`
+
+Run `git --version` first. If unavailable, install Git from the [Git website](https://git-scm.com/downloads), reopen your terminal, and check again. If Git is already installed, check that it is on PATH. You can also use a Git-free installation method above.
+
+### 8. `Invoke-WebRequest` is not recognized
+
+`Invoke-WebRequest` is a PowerShell command. Running it in CMD causes this error. Use the complete Windows command above, which can be started from CMD or PowerShell. You can also open PowerShell before running `Invoke-WebRequest`.
+
+### 9. `curl.exe` is not recognized
+
+The system may lack `curl.exe`, or it may be missing from PATH. The easiest option is the Windows double-click launcher above. It uses PowerShell to download files and requires neither curl nor Git.
+
+Alternatively, open **Windows PowerShell** and run these two lines in an empty, writable directory. Run the second line only after confirming that the first download succeeded.
+
+```powershell
+Invoke-WebRequest -Uri "https://github.com/66964432/cumob-oneclick-installer/releases/latest/download/install-windows.cmd" -OutFile "install-windows.cmd" -ErrorAction Stop
+.\install-windows.cmd
+```
+
+These PowerShell-specific commands cannot be run in CMD.
+
+### 10. GitHub is unreachable or the installer download fails
+
+Check your network, proxy, and firewall. Confirm that the [latest release page](https://github.com/66964432/cumob-oneclick-installer/releases/latest) and [source ZIP](https://github.com/66964432/cumob-oneclick-installer/archive/refs/heads/main.zip) are accessible. If the repository page opens but downloads fail, check whether your proxy / firewall allows GitHub's redirected download domains, including `release-assets.githubusercontent.com` and `codeload.github.com`.
+
+After a failed command-line download, avoid manually running an old or incomplete launcher file. Download it again when the connection is restored, or use your browser to download the launcher from the release page and double-click it. Installation still needs GitHub access to fetch the latest installer logic and Skill. Downloading the launcher alone does not enable offline installation.
+
 ## Requirements
 
 - Codex and/or Claude Code installed
 - Network access to GitHub
+- Double-click and Git-free command-line installation work without Git. Downloading source with `git clone` requires Git.
+- The Windows download command requires `curl.exe`. If unavailable, use the double-click launcher or download with PowerShell.
 - macOS / Linux: Bash, curl, unzip, and Node.js 18+ or Python 3
 - The Windows PowerShell entry supports all four clients and Install all
 - The Claude Code CLI (`claude`) is optional; when available, the installer tries plugin installation first and falls back automatically
